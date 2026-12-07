@@ -2,7 +2,6 @@
 using Apps.MicrosoftOneDrive.Extensions;
 using Blackbird.Applications.Sdk.Common.Authentication;
 using Blackbird.Applications.Sdk.Common.Exceptions;
-using Blackbird.Applications.Sdk.Common.Invocation;
 using HtmlAgilityPack;
 using Microsoft.AspNetCore.WebUtilities;
 using RestSharp;
@@ -12,17 +11,14 @@ namespace Apps.MicrosoftOneDrive;
 
 public class MicrosoftOneDriveClient : RestClient
 {
-    public MicrosoftOneDriveClient(IEnumerable<AuthenticationCredentialsProvider> authenticationCredentialsProviders) : base(new RestClientOptions
+    public MicrosoftOneDriveClient(IEnumerable<AuthenticationCredentialsProvider> authenticationCredentialsProviders) 
+        : base(new RestClientOptions 
         {
-            ThrowOnAnyError = false, BaseUrl = GetBaseUrl()
+            ThrowOnAnyError = false, 
+            BaseUrl = new Uri("https://graph.microsoft.com/v1.0/me/drive")
         }) 
     {
         this.AddDefaultHeader("Authorization", authenticationCredentialsProviders.First(p => p.KeyName == "Authorization").Value);
-    }
-
-    private static Uri GetBaseUrl()
-    {
-        return new Uri("https://graph.microsoft.com/v1.0/me/drive");
     }
     
     public async Task<T> ExecuteWithHandling<T>(RestRequest request)
@@ -131,5 +127,24 @@ public class MicrosoftOneDriveClient : RestClient
 
         newDeltaToken = QueryHelpers.ParseQuery(result.ODataDeltaLink!.Split("?")[1])["token"];
         return items;
+    }
+    
+    public async Task<List<T>> Paginate<T>(RestRequest request)
+    {
+        var items = new List<T>();
+        var headers = request.Parameters.Where(p => p.Type == ParameterType.HttpHeader).ToList();
+
+        while (true)
+        {
+            var page = await ExecuteWithHandling<ListWrapper<T>>(request);
+            items.AddRange(page?.Value ?? Enumerable.Empty<T>());
+
+            string? next = page?.ODataNextLink;
+            if (string.IsNullOrEmpty(next))
+                return items;
+
+            request = new RestRequest(new Uri(next), request.Method);
+            headers.ForEach(h => request.AddParameter(h));
+        }
     }
 }

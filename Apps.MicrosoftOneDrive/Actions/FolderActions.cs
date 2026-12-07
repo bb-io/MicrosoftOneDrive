@@ -3,7 +3,6 @@ using Apps.MicrosoftOneDrive.Dtos;
 using Apps.MicrosoftOneDrive.Invocables;
 using Blackbird.Applications.Sdk.Common;
 using Blackbird.Applications.Sdk.Common.Actions;
-using Blackbird.Applications.Sdk.Common.Dynamic;
 using Blackbird.Applications.Sdk.Common.Invocation;
 using Blackbird.Applications.SDK.Extensions.FileManagement.Models.FileDataSourceItems;
 using RestSharp;
@@ -44,24 +43,15 @@ public class FolderActions(InvocationContext context) : OneDriveInvocable(contex
     }
 
     [Action("Search folder", Description = "Search folders by name")]
-
     public async Task<IEnumerable<SimpleFolderDto>> SearhFolders([ActionParameter][Display("Folder name")] string folderName)
     {
-        var endpoint = "/list/items?$select=id&$expand=driveItem($select=id,name,parentReference,folder)";
-
-        var request = new RestRequest(endpoint, Method.Get);
-        request.AddHeader("Prefer", "HonorNonIndexedQueriesWarningMayFailRandomly");
-        var folders = await Client.ExecuteWithHandling<ListWrapper<DriveItemWrapper<SimpleFolderDto>>>(request);
-        if (folders != null && folders.Value != null &&
-            folders.Value.Any(i => i.DriveItem.Name.Contains(folderName, StringComparison.OrdinalIgnoreCase)))
-        {
-            return folders.Value
-                .Select(w => w.DriveItem)
-                .Where(i => i.Name.Contains(folderName, StringComparison.OrdinalIgnoreCase));
-        }
-        else
-        {
-            return new SimpleFolderDto[0];
-        }
+        var request = new RestRequest("/list/items?$select=id&$expand=driveItem($select=id,name,parentReference,folder)")
+            .AddHeader("Prefer", "HonorNonIndexedQueriesWarningMayFailRandomly");
+        
+        var items = await Client.Paginate<DriveItemWrapper<SimpleFolderDto>>(request);
+        return items
+            .Select(w => w.DriveItem)
+            .Where(i => i is { ChildCount: not null } && i.Name.Contains(folderName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 }
